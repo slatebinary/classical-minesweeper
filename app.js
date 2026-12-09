@@ -1,6 +1,8 @@
 import { generateCandidate, isLogicallySolvable } from './src/logic.js';
+import { compareVersions, isNewerVersion, shouldShowUpdate } from './src/version.js';
 
-const APP_VERSION = '1.2.3';
+const APP_VERSION = '1.2.5';
+const DISMISSED_UPDATE_KEY = 'minesweeper:dismissed-update-version';
 const DEDICATION = 'Dedicated to my daughter Lilly ♥';
 const LONG_PRESS_MS = 480;
 const LONG_PRESS_MOVE_PX = 12;
@@ -91,7 +93,7 @@ let suppressContextMenuUntil = 0;
 let serviceWorkerRegistration = null;
 let waitingUpdateWorker = null;
 let availableUpdateVersion = null;
-let dismissedUpdateVersion = null;
+let dismissedUpdateVersion = loadDismissedUpdateVersion();
 let updateCheckPromise = null;
 let updateActivationRequested = false;
 let controllerChangeReloading = false;
@@ -1500,31 +1502,71 @@ async function getServiceWorkerVersion(worker, timeoutMs = 1500) {
   });
 }
 
-function setUpdateBanner(worker, version, force = false) {
-  waitingUpdateWorker = worker || serviceWorkerRegistration?.waiting || null;
-  availableUpdateVersion = version || availableUpdateVersion || null;
-  const dismissKey = availableUpdateVersion || 'new-version';
-  if (!force && dismissedUpdateVersion === dismissKey) return;
+function loadDismissedUpdateVersion() {
+  try {
+    const storedVersion = localStorage.getItem(DISMISSED_UPDATE_KEY);
+    if (isNewerVersion(storedVersion, APP_VERSION)) return storedVersion;
+    if (storedVersion) localStorage.removeItem(DISMISSED_UPDATE_KEY);
+  } catch {}
+  return null;
+}
 
-  updateTitle.textContent = availableUpdateVersion
-    ? `Minesweeper v${availableUpdateVersion} is available`
-    : 'A Minesweeper update is available';
+function clearUpdateBanner() {
+  waitingUpdateWorker = null;
+  availableUpdateVersion = null;
+  updateBanner.hidden = true;
+}
+
+function setUpdateBanner(worker, version, force = false) {
+  const candidateWorker = worker || serviceWorkerRegistration?.waiting || null;
+  if (!candidateWorker || !isNewerVersion(version, APP_VERSION)) {
+    clearUpdateBanner();
+    return false;
+  }
+
+  waitingUpdateWorker = candidateWorker;
+  availableUpdateVersion = version;
+  if (!shouldShowUpdate(version, APP_VERSION, dismissedUpdateVersion, force)) {
+    updateBanner.hidden = true;
+    return false;
+  }
+
+  updateTitle.textContent = `Minesweeper v${version} is available`;
   updateMessage.textContent = `You are using v${APP_VERSION}. Update now reloads the app; achievements, best times and settings are preserved.`;
   updateNowButton.disabled = false;
   updateNowButton.textContent = 'Update now';
   updateBanner.hidden = false;
+  return true;
 }
 
 function hideUpdateBanner(dismiss = false) {
-  if (dismiss) dismissedUpdateVersion = availableUpdateVersion || 'new-version';
+  if (dismiss && availableUpdateVersion && isNewerVersion(availableUpdateVersion, APP_VERSION)) {
+    dismissedUpdateVersion = availableUpdateVersion;
+    try {
+      localStorage.setItem(DISMISSED_UPDATE_KEY, dismissedUpdateVersion);
+    } catch {}
+  }
   updateBanner.hidden = true;
+}
+
+async function inspectWaitingUpdate(worker, force = false) {
+  if (!worker || !navigator.serviceWorker?.controller) return { status: 'current', version: APP_VERSION };
+  const version = await getServiceWorkerVersion(worker);
+  if (compareVersions(version, APP_VERSION) === null) {
+    if (waitingUpdateWorker === worker || !waitingUpdateWorker) clearUpdateBanner();
+    return { status: 'error' };
+  }
+  if (!isNewerVersion(version, APP_VERSION)) {
+    if (waitingUpdateWorker === worker || availableUpdateVersion) clearUpdateBanner();
+    return { status: 'current', version: APP_VERSION };
+  }
+  setUpdateBanner(worker, version, force);
+  return { status: 'available', worker, version };
 }
 
 async function announceWaitingUpdate(worker, force = false) {
   if (!worker || !navigator.serviceWorker?.controller) return null;
-  const version = await getServiceWorkerVersion(worker);
-  setUpdateBanner(worker, version, force);
-  return { status: 'available', worker, version };
+  return inspectWaitingUpdate(worker, force);
 }
 
 function waitForWorkerInstall(worker, timeoutMs = 12000) {
@@ -1622,9 +1664,7 @@ async function checkForUpdates({ manual = false } = {}) {
     lastUpdateCheckAt = Date.now();
 
     if (registration.waiting && navigator.serviceWorker.controller) {
-      const version = await getServiceWorkerVersion(registration.waiting);
-      setUpdateBanner(registration.waiting, version, manual);
-      return { status: 'available', version, worker: registration.waiting };
+      return inspectWaitingUpdate(registration.waiting, manual);
     }
 
     // On a first-ever installation there is no older controlled app to update.
@@ -1638,11 +1678,7 @@ async function checkForUpdates({ manual = false } = {}) {
     }
 
     const waiting = registration.waiting;
-    if (waiting) {
-      const version = await getServiceWorkerVersion(waiting);
-      setUpdateBanner(waiting, version, manual);
-      return { status: 'available', version, worker: waiting };
-    }
+    if (waiting) return inspectWaitingUpdate(waiting, manual);
     return { status: 'current', version: APP_VERSION };
   })();
 
@@ -1660,8 +1696,15 @@ async function activateWaitingUpdate() {
   let worker = waitingUpdateWorker || serviceWorkerRegistration?.waiting || null;
   if (!worker) {
     const result = await checkForUpdates({ manual: true });
-    worker = result.worker || serviceWorkerRegistration?.waiting || null;
+    worker = result.status === 'available' ? result.worker : null;
     if (!worker) return;
+  }
+
+  const version = await getServiceWorkerVersion(worker);
+  if (!isNewerVersion(version, APP_VERSION)) {
+    setUpdateBanner(worker, version);
+    showUpdateCheckDialog(compareVersions(version, APP_VERSION) === null ? 'error' : 'current');
+    return;
   }
 
   if ((status === 'playing' || status === 'generating') && !window.confirm('Update now? The current board will close and Minesweeper will reload. Your statistics and settings will be preserved.')) return;

@@ -1,4 +1,4 @@
-const APP_VERSION = '1.2.3';
+const APP_VERSION = '1.2.5';
 const CACHE_NAME = `classical-minesweeper-v${APP_VERSION}`;
 const APP_SHELL = [
   './',
@@ -7,6 +7,7 @@ const APP_SHELL = [
   './app.js',
   './generator-worker.js',
   './src/logic.js',
+  './src/version.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-maskable.svg'
@@ -58,13 +59,16 @@ self.addEventListener('fetch', (event) => {
   if (requestUrl.origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request).then((response) => {
+    caches.open(CACHE_NAME).then((cache) => cache.match(event.request)).then((cached) => cached || fetch(event.request).then((response) => {
       if (!response || response.status !== 200 || response.type === 'opaque') return response;
       const copy = response.clone();
       caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
       return response;
-    }).catch(() => {
-      if (event.request.mode === 'navigate') return caches.match(scopeUrl('./index.html'));
+    }).catch(async () => {
+      if (event.request.mode === 'navigate') {
+        const cache = await caches.open(CACHE_NAME);
+        return cache.match(scopeUrl('./index.html')) || Response.error();
+      }
       return Response.error();
     }))
   );

@@ -39,6 +39,18 @@ function shuffleInPlace(values, rng) {
   return values;
 }
 
+/**
+ * Apply every forced-mine deduction. Do not combine markMine calls with
+ * short-circuiting logical assignment: each candidate must be evaluated.
+ */
+export function markAllMines(indexes, markMine) {
+  let changed = false;
+  for (const index of indexes) {
+    if (markMine(index)) changed = true;
+  }
+  return changed;
+}
+
 export function generateCandidate(rows, cols, mineCount, firstIndex, rng = Math.random) {
   const protectedCells = new Set([firstIndex, ...neighborsOf(firstIndex, rows, cols)]);
   const available = [];
@@ -133,7 +145,7 @@ export function isLogicallySolvable(board, firstIndex) {
           progress ||= result.changed;
         }
       } else if (needed === unknown.length) {
-        for (const n of unknown) progress ||= markMine(n);
+        if (markAllMines(unknown, markMine)) progress = true;
       } else {
         constraints.push({ cells: new Set(unknown), needed });
       }
@@ -153,7 +165,7 @@ export function isLogicallySolvable(board, firstIndex) {
         progress ||= result.changed;
       }
     } else if (remainingMines === unknownAll.length) {
-      for (const n of unknownAll) progress ||= markMine(n);
+      if (markAllMines(unknownAll, markMine)) progress = true;
     } else if (unknownAll.length) {
       constraints.push({ cells: new Set(unknownAll), needed: remainingMines });
     }
@@ -191,7 +203,7 @@ export function isLogicallySolvable(board, firstIndex) {
       }
     }
 
-    for (const n of mineDeductions) progress ||= markMine(n);
+    if (markAllMines(mineDeductions, markMine)) progress = true;
     for (const n of safeDeductions) {
       if (state[n] !== UNKNOWN) continue;
       const result = reveal(n);

@@ -97,9 +97,11 @@ classical-minesweeper-pwa/
 │   ├── icon.svg
 │   └── icon-maskable.svg
 ├── src/
-│   └── logic.js
+│   ├── logic.js
+│   └── version.js
 ├── tests/
-│   └── logic.test.mjs
+│   ├── logic.test.mjs
+│   └── version.test.mjs
 ├── LICENSE
 ├── README.md
 └── package.json
@@ -114,6 +116,20 @@ This project is an original clean-room implementation. It does **not** contain M
 ## License
 
 MIT License. See `LICENSE`.
+
+## v1.2.5
+
+- Fixes a short-circuiting deduction bug that caused the no-guess solver to apply only the first forced-mine mark in a pass. All forced mines are now processed in the same pass, reducing unnecessary solver iterations during board generation.
+- Adds regression coverage proving that every forced-mine candidate is evaluated, and that generated clue numbers match the actual neighbouring mines across all three built-in board sizes.
+- Retains the existing deduction rules and mine-placement strategy; no change is made to the game's board layout rules or difficulty settings.
+
+## v1.2.4
+
+- Fixes false update notices: the app now offers an update only when a waiting service worker reports a valid semantic version strictly newer than the running app.
+- Treats equal, older, malformed, or unverified worker versions as not installable; the version is checked again immediately before activation.
+- Remembers a dismissed update across app restarts. A still newer release can be offered, and **Help → Check for Updates...** can explicitly show a previously dismissed release again.
+- Keeps the active service worker's cache isolated from a waiting release's cache, preventing files precached by an unapproved update from leaking into the running version.
+- Adds automated tests for numeric semantic-version comparison and update-notice eligibility.
 
 ## v1.2.3
 
