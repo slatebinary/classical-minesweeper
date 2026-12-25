@@ -131,8 +131,21 @@
 
     <p class="touch-hint" id="touch-hint">Tap to reveal · Hold to flag</p>
     <p class="generation-note" id="generation-note" aria-live="polite">Every board is generated to be solvable by deduction without guessing.</p>
-    <p class="app-credit"><span id="app-version">v1.2.5</span><span class="credit-separator" aria-hidden="true"> · </span><span>Dedicated to my daughter Lilly <span class="dedication-heart" aria-label="heart">♥</span></span></p>
+    <p class="app-credit"><span id="app-version">v1.2.6</span><span class="credit-separator" aria-hidden="true"> · </span><span>Dedicated to my daughter Lilly <span class="dedication-heart" aria-label="heart">♥</span></span></p>
   </main>
+
+  <dialog id="precision-confirm-dialog" class="win-dialog precision-confirm-dialog"
+      aria-labelledby="precision-confirm-title" aria-describedby="precision-confirm-description">
+    <div class="dialog-title" id="precision-confirm-title">Confirm tile action</div>
+    <div class="dialog-body precision-confirm-body">
+      <div class="precision-preview precision-confirm-grid" id="precision-confirm-grid" aria-hidden="true"></div>
+      <p class="precision-confirm-description" id="precision-confirm-description"></p>
+      <div class="dialog-buttons precision-confirm-buttons">
+        <button type="button" id="precision-cancel-action" autofocus>Cancel</button>
+        <button type="button" id="precision-confirm-action" disabled>Confirm</button>
+      </div>
+    </div>
+  </dialog>
 
   <dialog id="best-times-dialog" class="win-dialog">
     <form method="dialog">

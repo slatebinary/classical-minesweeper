@@ -682,3 +682,51 @@ html[data-theme="dark"] .precision-fit:active:not(:disabled) {
   border-right-color: #777;
   border-bottom-color: #777;
 }
+
+/* A separate, larger preview for the second step of a precision action. */
+.precision-confirm-dialog {
+  width: 330px;
+  max-width: calc(100vw - 24px);
+  touch-action: manipulation;
+}
+.precision-confirm-body {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 14px;
+}
+.precision-confirm-grid {
+  --preview-size: min(52px, calc((100vw - 64px) / 3));
+  grid-template-columns: repeat(3, var(--preview-size));
+  grid-template-rows: repeat(3, var(--preview-size));
+  width: calc(3 * var(--preview-size) + 4px);
+  height: calc(3 * var(--preview-size) + 4px);
+}
+.precision-confirm-grid .cell.preview-cell {
+  --cell-size: var(--preview-size);
+  width: var(--preview-size);
+  height: var(--preview-size);
+  font-size: 32px;
+}
+.precision-confirm-description {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+}
+.precision-confirm-buttons {
+  margin-top: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 10px;
+}
+.precision-confirm-buttons button {
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px;
+  font-size: 15px;
+  font-weight: 700;
+  touch-action: manipulation;
+}
+.precision-confirm-buttons button:disabled { opacity: .55; }

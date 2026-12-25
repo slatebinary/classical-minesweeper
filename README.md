@@ -19,7 +19,7 @@ The key difference from ordinary Minesweeper is **no-guess generation**: after y
 - Guaranteed no-guess boards for all built-in difficulty levels.
 - Mouse: left-click reveal; right-click cycles flag → question mark → clear.
 - Touch Direct mode: short tap reveals; press-and-hold cycles flag → question mark → clear.
-- Optional Precision touch mode for small screens: use a compact four-arrow pad or tap/drag to move an unobtrusive corner crosshair, inspect a live magnified 3×3 preview that follows the selection, then use large Reveal / Flag controls. Two-finger pinch/drag zooms and pans the board up to 3×; Fit resets to the whole-board view.
+- Optional Precision touch mode for small screens: use a compact four-arrow pad or tap/drag to move an unobtrusive corner crosshair, inspect a live magnified 3×3 preview that follows the selection, then use large Reveal / Flag controls and confirm the exact action in a larger 3×3 preview. Two-finger pinch/drag zooms and pans the board up to 3×; Fit resets to the whole-board view.
 - Double-click a revealed number to chord-open surrounding cells when its flag count matches.
 - F2 or the face button starts a new game.
 - Synthesized reveal, marking, explosion, and win sounds with a persistent Sound on/off option.
@@ -116,6 +116,13 @@ This project is an original clean-room implementation. It does **not** contain M
 ## License
 
 MIT License. See `LICENSE`.
+
+## v1.2.6
+
+- Adds a mandatory second confirmation in Precision touch mode before revealing a tile, chording a number, placing a flag, changing it to a question mark, or clearing the question mark.
+- Shows an enlarged 3×3 preview of the intended tile, its coordinates and current state, and separate Cancel and action-specific confirmation buttons; the confirmation is tied to that tile and game.
+- Briefly disables the confirmation button to prevent rapid accidental double-taps. Cancelling leaves the board unchanged; flag cycling and Direct mode retain their existing behaviour.
+- Disables the Precision Reveal button for a revealed number when no valid chord is available.
 
 ## v1.2.5
 
