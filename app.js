@@ -1,7 +1,7 @@
 import { generateCandidate, isLogicallySolvable } from './src/logic.js';
 import { compareVersions, isNewerVersion, shouldShowUpdate } from './src/version.js';
 
-const APP_VERSION = '1.2.6';
+const APP_VERSION = '1.2.7';
 const DISMISSED_UPDATE_KEY = 'minesweeper:dismissed-update-version';
 const DEDICATION = 'Dedicated to my daughter Lilly ♥';
 const LONG_PRESS_MS = 480;
@@ -58,13 +58,13 @@ const updateLaterButton = document.querySelector('#update-later');
 const precisionPanel = document.querySelector('#precision-panel');
 const precisionPreviewGrid = document.querySelector('#precision-preview-grid');
 const precisionSelectionStatus = document.querySelector('#precision-selection-status');
-const precisionRevealButton = document.querySelector('#precision-reveal');
-const precisionFlagButton = document.querySelector('#precision-flag');
+const precisionActionsButton = document.querySelector('#precision-actions-button');
 const precisionFitButton = document.querySelector('#precision-fit');
 const precisionConfirmDialog = document.querySelector('#precision-confirm-dialog');
 const precisionConfirmGrid = document.querySelector('#precision-confirm-grid');
 const precisionConfirmDescription = document.querySelector('#precision-confirm-description');
-const precisionConfirmButton = document.querySelector('#precision-confirm-action');
+const precisionConfirmRevealButton = document.querySelector('#precision-confirm-reveal');
+const precisionConfirmFlagButton = document.querySelector('#precision-confirm-flag');
 const precisionCancelButton = document.querySelector('#precision-cancel-action');
 const precisionMoveButtons = [...document.querySelectorAll('[data-precision-move]')];
 const touchHint = document.querySelector('#touch-hint');
@@ -117,6 +117,9 @@ let precisionPanY = 0;
 let precisionPointers = new Map();
 let precisionPinch = null;
 let precisionGestureWasPinch = false;
+let precisionTap = null;
+let precisionSuppressClickUntil = 0;
+const PRECISION_TAP_MOVE_PX = 12;
 const PRECISION_MAX_ZOOM = 3;
 const PRECISION_PINCH_THRESHOLD_PX = 14;
 
@@ -318,12 +321,18 @@ function applyPrecisionTransform() {
   }
 }
 
+function resetPrecisionGesture() {
+  precisionPointers.clear();
+  precisionPinch = null;
+  precisionGestureWasPinch = false;
+  precisionTap = null;
+}
+
 function resetPrecisionView() {
   precisionZoom = 1;
   precisionPanX = 0;
   precisionPanY = 0;
-  precisionPinch = null;
-  precisionPointers.clear();
+  resetPrecisionGesture();
   applyPrecisionTransform();
   if (precisionSelectedIndex !== null) ensurePrecisionSelectionVisible();
 }
@@ -442,22 +451,8 @@ function renderPrecisionPreview() {
 }
 
 function updatePrecisionControls() {
-  const selected = precisionSelectedIndex !== null && precisionSelectedIndex >= 0 && precisionSelectedIndex < cells.length;
-  const playable = status === 'ready' || status === 'playing';
-  const isRevealed = selected && Boolean(revealed[precisionSelectedIndex]);
-  const isFlagged = selected && marks[precisionSelectedIndex] === 1;
-  const chordable = isRevealed && board && board.counts[precisionSelectedIndex] > 0;
-
-  precisionRevealButton.disabled = !selected || !playable || (isFlagged && !isRevealed) || (isRevealed && !precisionActionFor(precisionSelectedIndex, 'reveal'));
-  precisionFlagButton.disabled = !selected || !playable || isRevealed;
-
-  if (selected && !isRevealed) {
-    const mark = marks[precisionSelectedIndex];
-    precisionFlagButton.title = mark === 0 ? 'Place a flag' : mark === 1 ? 'Change the flag to a question mark' : 'Clear the question mark';
-  } else {
-    precisionFlagButton.title = 'Select a covered tile first';
-  }
-  precisionRevealButton.title = chordable ? 'Reveal neighbours when the adjacent flag count matches' : 'Reveal the selected tile';
+  precisionActionsButton.disabled = !precisionActionFor(precisionSelectedIndex, 'reveal') &&
+    !precisionActionFor(precisionSelectedIndex, 'flag');
   updatePrecisionMoveButtons();
 }
 
@@ -516,14 +511,13 @@ function applyTouchControlMode(nextMode, persist = true) {
   touchControlMode = nextMode === 'precision' ? 'precision' : 'direct';
   if (persist) localStorage.setItem('minesweeper:touch-controls', touchControlMode);
   cancelTouchPress(false);
-  precisionPointers.clear();
-  precisionPinch = null;
-  precisionGestureWasPinch = false;
+  resetPrecisionGesture();
   precisionPanel.hidden = !isPrecisionMode();
   boardFrameEl.classList.toggle('precision-mode', isPrecisionMode());
   touchHint.textContent = isPrecisionMode()
-    ? 'Precision: aim · Reveal or Flag · confirm · pinch to zoom'
+    ? 'Precision: tap a tile for actions · arrows/drag to aim · pinch to zoom'
     : 'Tap to reveal · Hold to flag';
+  if (isPrecisionMode() && precisionSelectedIndex === null) precisionSelectedIndex = precisionCenterIndex();
   if (!isPrecisionMode()) {
     precisionZoom = 1;
     precisionPanX = 0;
@@ -544,27 +538,28 @@ function precisionCellAtPoint(clientX, clientY) {
 }
 
 function precisionPointerDown(event, cell) {
-  if (event.button !== 0 && event.pointerType === 'mouse') return;
+  if (precisionConfirmDialog.open || (event.button !== 0 && event.pointerType === 'mouse')) return;
   ensureAudio();
-  if (event.pointerType === 'mouse') {
-    selectPrecisionCell(Number(cell.dataset.index));
-    return;
+  if (event.pointerType !== 'mouse') {
+    event.preventDefault();
+    window.getSelection?.()?.removeAllRanges?.();
   }
-
-  event.preventDefault();
-  window.getSelection?.()?.removeAllRanges?.();
   precisionPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   try { boardEl.setPointerCapture(event.pointerId); } catch {}
 
   if (precisionPointers.size === 1) {
     precisionGestureWasPinch = false;
-    selectPrecisionCell(Number(cell.dataset.index));
-    tactile(10);
+    const index = Number(cell.dataset.index);
+    precisionTap = { pointerId: event.pointerId, index, x: event.clientX, y: event.clientY };
+    selectPrecisionCell(index, false);
+    if (event.pointerType !== 'mouse') tactile(10);
     return;
   }
 
+  // Any multi-pointer gesture is for zoom/navigation, never tile actions.
+  precisionTap = null;
+  precisionGestureWasPinch = true;
   if (precisionPointers.size === 2) {
-    precisionGestureWasPinch = true;
     const pts = [...precisionPointers.values()];
     const dx = pts[1].x - pts[0].x;
     const dy = pts[1].y - pts[0].y;
@@ -606,18 +601,32 @@ function precisionPointerMove(event) {
   }
 
   if (!precisionGestureWasPinch && precisionPointers.size === 1) {
+    if (precisionTap) {
+      const movement = Math.hypot(event.clientX - precisionTap.x, event.clientY - precisionTap.y);
+      if (movement <= PRECISION_TAP_MOVE_PX) return;
+      precisionTap = null;
+    }
     const index = precisionCellAtPoint(event.clientX, event.clientY);
     if (index !== null && index !== precisionSelectedIndex) selectPrecisionCell(index, false);
   }
 }
 
-function precisionPointerEnd(event) {
+function precisionPointerEnd(event, allowTap = false) {
   if (!precisionPointers.has(event.pointerId)) return;
+  const tap = precisionTap;
+  const isTap = allowTap && !precisionGestureWasPinch && precisionPointers.size === 1 &&
+    tap?.pointerId === event.pointerId && tap.index === precisionSelectedIndex &&
+    Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= PRECISION_TAP_MOVE_PX;
+  precisionTap = null;
   precisionPointers.delete(event.pointerId);
+  // Ignore a trailing browser-generated click after a drag, pinch or tap.
+  // Pointer-up is the sole activation path for a tracked physical gesture.
+  precisionSuppressClickUntil = performance.now() + 750;
   if (precisionPointers.size < 2) precisionPinch = null;
   if (precisionPointers.size === 0) {
     precisionGestureWasPinch = false;
     if (precisionSelectedIndex !== null) ensurePrecisionSelectionVisible();
+    if (isTap) requestPrecisionConfirmation();
   }
 }
 
@@ -625,7 +634,8 @@ function cancelPrecisionConfirmation() {
   pendingPrecisionAction = null;
   clearTimeout(precisionConfirmTimer);
   precisionConfirmTimer = 0;
-  precisionConfirmButton.disabled = true;
+  precisionConfirmRevealButton.disabled = true;
+  precisionConfirmFlagButton.disabled = true;
   if (precisionConfirmDialog.open) precisionConfirmDialog.close();
 }
 
@@ -634,7 +644,7 @@ function precisionActionFor(index, requestedAction) {
       (status !== 'ready' && status !== 'playing')) return null;
   if (requestedAction === 'flag') {
     if (revealed[index]) return null;
-    return ['Place flag', 'Change to question mark', 'Clear question mark'][marks[index]] || null;
+    return ['Flag as mine', 'Change to question mark', 'Clear question mark'][marks[index]] || null;
   }
   if (requestedAction !== 'reveal' || marks[index] === 1) return null;
   if (!revealed[index]) return 'Reveal tile';
@@ -645,36 +655,44 @@ function precisionActionFor(index, requestedAction) {
   return 'Reveal neighbours';
 }
 
-function requestPrecisionConfirmation(requestedAction) {
+function requestPrecisionConfirmation() {
   if (precisionConfirmDialog.open) return;
   const index = precisionSelectedIndex;
-  const label = precisionActionFor(index, requestedAction);
-  if (!label) return;
+  const revealLabel = precisionActionFor(index, 'reveal');
+  const flagLabel = precisionActionFor(index, 'flag');
+  // A fully revealed or otherwise ineligible tile has no action to confirm.
+  if (!revealLabel && !flagLabel) return;
   const action = {
-    index, requestedAction, label, generation: generationRequest,
+    index, revealLabel, flagLabel, generation: generationRequest,
     mark: marks[index], revealed: revealed[index], status,
     confirmAfter: performance.now() + PRECISION_CONFIRM_DELAY_MS
   };
   pendingPrecisionAction = action;
   renderPrecisionGrid(precisionConfirmGrid, index);
   precisionConfirmDescription.textContent = precisionSelectionDescription(index);
-  precisionConfirmButton.textContent = label;
-  precisionConfirmButton.disabled = true;
+  precisionConfirmRevealButton.textContent = revealLabel || 'Reveal tile';
+  precisionConfirmFlagButton.textContent = flagLabel || 'Flag as mine';
+  precisionConfirmRevealButton.disabled = true;
+  precisionConfirmFlagButton.disabled = true;
   precisionConfirmDialog.showModal();
-  // Focus the safe action, never the destructive action.
+  // Focus the safe action, never a game-changing action.
   precisionCancelButton.focus();
   precisionConfirmTimer = setTimeout(() => {
     if (pendingPrecisionAction === action && precisionConfirmDialog.open) {
-      precisionConfirmButton.disabled = false;
+      precisionConfirmRevealButton.disabled = !revealLabel;
+      precisionConfirmFlagButton.disabled = !flagLabel;
     }
   }, PRECISION_CONFIRM_DELAY_MS);
 }
 
-function commitPrecisionConfirmation() {
+function commitPrecisionConfirmation(requestedAction) {
   const action = pendingPrecisionAction;
-  if (!action || !precisionConfirmDialog.open || precisionConfirmButton.disabled ||
-      performance.now() < action.confirmAfter) return;
-  const { index, requestedAction, label } = action;
+  if (!action || !precisionConfirmDialog.open || performance.now() < action.confirmAfter) return;
+  if (requestedAction !== 'reveal' && requestedAction !== 'flag') return;
+  const button = requestedAction === 'reveal' ? precisionConfirmRevealButton : precisionConfirmFlagButton;
+  const label = requestedAction === 'reveal' ? action.revealLabel : action.flagLabel;
+  if (!label || button.disabled) return;
+  const { index } = action;
   // Validate again against the same board, selection and tile state. Never
   // apply a confirmation to another tile or to a newly started game.
   const valid = action.generation === generationRequest && index === precisionSelectedIndex &&
@@ -690,14 +708,6 @@ function commitPrecisionConfirmation() {
     revealCell(index);
   }
   updatePrecisionSelection(false);
-}
-
-function precisionRevealSelected() {
-  requestPrecisionConfirmation('reveal');
-}
-
-function precisionFlagSelected() {
-  requestPrecisionConfirmation('flag');
 }
 
 function updateDifficultyChecks() {
@@ -1133,6 +1143,7 @@ async function exportAchievements() {
 
 function newGame(nextDifficulty = difficulty) {
   cancelPrecisionConfirmation();
+  resetPrecisionGesture();
   generationRequest++;
   difficulty = nextDifficulty;
   config = PRESETS[difficulty];
@@ -1467,7 +1478,7 @@ function showHelp(kind) {
       <p>Unlike traditional random Minesweeper, every generated field is tested by a deduction solver. If the solver would have to guess, that field is discarded before play begins.</p>
       <p>Version ${APP_VERSION} · ${DEDICATION}</p>
       <p>The original three-digit Minesweeper clock stopped at 999 seconds. This version preserves the classic 000–999 display, then continues with minutes and seconds so longer games are timed accurately.</p>
-      <p>For small touch screens, Options offers a Precision touch mode with an unobtrusive corner crosshair, a compact four-arrow navigation pad, a live magnified 3×3 preview, large Reveal/Flag controls with a second confirmation and enlarged 3×3 preview, and deliberate two-finger zoom up to 3×.</p>
+      <p>For small touch screens, Options offers a Precision touch mode with an unobtrusive corner crosshair, a compact four-arrow navigation pad, a live magnified 3×3 preview, a tap-to-open action chooser with an enlarged 3×3 preview, and deliberate two-finger zoom up to 3×.</p>
       <p>Sounds are synthesized in the browser. Tactile feedback uses the standard Vibration API on supported devices and is enabled by default there. On iPhone/iPad, web apps do not expose a reliable programmable haptics API, so tactile feedback is shown as unavailable rather than using the previous intermittent native-switch workaround.</p>
       <p>No Microsoft code, artwork, sounds, or game assets are included.</p>`;
   } else {
@@ -1476,7 +1487,7 @@ function showHelp(kind) {
       <p>Reveal every square that does not contain a mine. A number tells you how many mines touch that square.</p>
       <ul>
         <li><strong>Phone / tablet — Direct:</strong> short tap to reveal; press and hold to cycle flag → question mark → clear.</li>
-        <li><strong>Phone / tablet — Precision:</strong> choose Precision touch under Options, then move the crosshair with the compact four-arrow pad or by tapping/dragging the board. The magnified 3×3 preview follows the crosshair. Use Reveal or Flag below, inspect the larger 3×3 confirmation preview, then confirm the exact action or cancel. Flag cycles flag → question mark → clear, one confirmed change at a time. Revealing neighbours from a number also requires confirmation. Use a two-finger pinch/drag to zoom and pan the board; Fit returns to the full-board view.</li>
+        <li><strong>Phone / tablet — Precision:</strong> choose Precision touch under Options, then tap a tile to open its enlarged 3×3 preview and choose Reveal, the next flag action, or Cancel. Alternatively, move the crosshair using the four-arrow pad or drag on the board, then press Tile actions. Flag cycles flag → question mark → clear. Revealing neighbours from a number also requires confirmation. Use a two-finger pinch/drag to zoom and pan the board; Fit returns to the full-board view.</li>
         <li><strong>Mouse:</strong> left click to reveal; right click to cycle flag → question mark → clear.</li>
         <li><strong>Double-click a revealed number:</strong> chord-open its neighbours when the correct number of flags is present.</li>
         <li><strong>Keyboard:</strong> press F on a focused cell to mark it; F2 starts a new game.</li>
@@ -1877,7 +1888,9 @@ boardEl.addEventListener('click', (event) => {
   if (!cell) return;
   if (isPrecisionMode()) {
     event.preventDefault();
-    selectPrecisionCell(Number(cell.dataset.index));
+    // Also accept keyboard/assistive-technology clicks, which have no pointer sequence.
+    if (precisionConfirmDialog.open || (event.detail !== 0 && performance.now() < precisionSuppressClickUntil)) return;
+    if (selectPrecisionCell(Number(cell.dataset.index))) requestPrecisionConfirmation();
     return;
   }
   if (performance.now() < suppressClickUntil) {
@@ -1892,7 +1905,7 @@ boardEl.addEventListener('contextmenu', (event) => {
   if (!cell) return;
   event.preventDefault();
   if (isPrecisionMode()) {
-    selectPrecisionCell(Number(cell.dataset.index));
+    precisionTap = null;
     return;
   }
   if (performance.now() < suppressContextMenuUntil) return;
@@ -1904,7 +1917,6 @@ boardEl.addEventListener('dblclick', (event) => {
   if (!cell) return;
   event.preventDefault();
   if (isPrecisionMode()) {
-    selectPrecisionCell(Number(cell.dataset.index));
     return;
   }
   chord(Number(cell.dataset.index));
@@ -1974,7 +1986,7 @@ boardEl.addEventListener('pointermove', (event) => {
 
 boardEl.addEventListener('pointerup', (event) => {
   if (isPrecisionMode()) {
-    precisionPointerEnd(event);
+    precisionPointerEnd(event, true);
     return;
   }
   if (event.pointerType === 'mouse') return;
@@ -2020,14 +2032,14 @@ boardEl.addEventListener('keydown', (event) => {
     if (isPrecisionMode()) {
       if (event.repeat) return;
       selectPrecisionCell(precisionSelectedIndex ?? index);
-      precisionFlagSelected();
+      requestPrecisionConfirmation();
     } else cycleMark(index);
   } else if (event.key === 'Enter' || event.key === ' ') {
     event.preventDefault();
     if (isPrecisionMode()) {
       if (event.repeat) return;
       selectPrecisionCell(precisionSelectedIndex ?? index);
-      precisionRevealSelected();
+      requestPrecisionConfirmation();
     } else revealCell(index);
   }
 });
@@ -2049,17 +2061,20 @@ for (const button of precisionMoveButtons) {
   });
 }
 
-precisionRevealButton.addEventListener('click', precisionRevealSelected);
-precisionFlagButton.addEventListener('click', precisionFlagSelected);
+precisionActionsButton.addEventListener('click', requestPrecisionConfirmation);
 precisionFitButton.addEventListener('click', resetPrecisionView);
-precisionConfirmButton.addEventListener('click', commitPrecisionConfirmation);
+precisionConfirmRevealButton.addEventListener('click', () => commitPrecisionConfirmation('reveal'));
+precisionConfirmFlagButton.addEventListener('click', () => commitPrecisionConfirmation('flag'));
 precisionCancelButton.addEventListener('click', cancelPrecisionConfirmation);
 precisionConfirmDialog.addEventListener('cancel', (event) => {
   event.preventDefault();
   cancelPrecisionConfirmation();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') cancelPrecisionConfirmation();
+  if (document.visibilityState === 'hidden') {
+    cancelPrecisionConfirmation();
+    resetPrecisionGesture();
+  }
 });
 
 faceButton.addEventListener('click', () => newGame());

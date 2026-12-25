@@ -19,7 +19,7 @@ The key difference from ordinary Minesweeper is **no-guess generation**: after y
 - Guaranteed no-guess boards for all built-in difficulty levels.
 - Mouse: left-click reveal; right-click cycles flag → question mark → clear.
 - Touch Direct mode: short tap reveals; press-and-hold cycles flag → question mark → clear.
-- Optional Precision touch mode for small screens: use a compact four-arrow pad or tap/drag to move an unobtrusive corner crosshair, inspect a live magnified 3×3 preview that follows the selection, then use large Reveal / Flag controls and confirm the exact action in a larger 3×3 preview. Two-finger pinch/drag zooms and pans the board up to 3×; Fit resets to the whole-board view.
+- Optional Precision touch mode for small screens: tap a tile to open an enlarged 3×3 preview and choose Reveal, the next flag action, or Cancel. Alternatively use the four-arrow pad or drag to move the crosshair and then press Tile actions. Two-finger pinch/drag zooms and pans the board up to 3×; Fit resets to the whole-board view.
 - Double-click a revealed number to chord-open surrounding cells when its flag count matches.
 - F2 or the face button starts a new game.
 - Synthesized reveal, marking, explosion, and win sounds with a persistent Sound on/off option.
@@ -116,6 +116,12 @@ This project is an original clean-room implementation. It does **not** contain M
 ## License
 
 MIT License. See `LICENSE`.
+
+## v1.2.7
+
+- A single tap or mouse click on an actionable tile in Precision mode immediately opens one enlarged 3×3 action chooser. Choose Reveal, the appropriate flag/question-mark action, or Cancel directly inside it; there is no intermediate action button or extra confirmation.
+- Replaces the two permanent action buttons with one large Tile actions button for arrow-based navigation. Dragging, pinching and cancelled gestures never open the chooser.
+- Retains the 400ms accidental-tap guard, validation against stale tile/board state, and unchanged Direct mode.
 
 ## v1.2.6
 

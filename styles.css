@@ -447,7 +447,7 @@ button:focus-visible { outline: 1px dotted #000; outline-offset: -4px; }
 .precision-actions {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
 }
 .precision-actions button { min-height: 48px; font-size: 14px; }
@@ -718,7 +718,7 @@ html[data-theme="dark"] .precision-fit:active:not(:disabled) {
   margin-top: 0;
   width: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .precision-confirm-buttons button {
@@ -730,3 +730,5 @@ html[data-theme="dark"] .precision-fit:active:not(:disabled) {
   touch-action: manipulation;
 }
 .precision-confirm-buttons button:disabled { opacity: .55; }
+
+.precision-confirm-buttons #precision-cancel-action { grid-column: 1 / -1; }
