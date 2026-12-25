@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-// Exercise the real app's confirmation handlers without browser dependencies.
-// A minimal DOM double records the displayed preview, focus and button state.
+// Exercise the real app's selection and inline action handlers without browser dependencies.
+// A minimal DOM double records the live preview and button state.
 const source = readFileSync(new URL('../app.js', import.meta.url), 'utf8')
   .replace(/^import .*;\n/gm, '')
   .split("document.querySelector('#app-version').textContent =")[0];
@@ -15,7 +15,6 @@ class Element {
     this.attributes = {};
     this.events = {};
     this.disabled = false;
-    this.open = false;
     this.className = 'cell';
     this.textContent = '';
     this.dataset = {};
@@ -37,9 +36,6 @@ class Element {
     clone.attributes = { ...this.attributes };
     return clone;
   }
-  showModal() { this.open = true; }
-  close() { this.open = false; }
-  focus() { this.focused = true; }
   click() { if (!this.disabled) this.events.click?.(); }
   closest(selector) { return selector === '.cell' ? this : null; }
   contains() { return true; }
@@ -88,9 +84,13 @@ function setup() {
     tactile = () => {};
     // Board generation is covered by the existing logic tests. Keep the
     // side-effect observable here without generating a random board.
-    revealCell = (index) => { revealed[index] = 1; };
+    revealCell = (index) => {
+      revealed[index] = 1;
+      marks[index] = 0;
+      cells[index].className = 'cell revealed';
+    };
     chord = (index) => { revealed[index + 1] = 1; };
-    updatePrecisionSelection = () => {};
+    updatePrecisionSelection(false);
     ensurePrecisionSelectionVisible = () => {};
     applyPrecisionTransform = () => {};
     ensureAudio = () => {};
@@ -102,11 +102,8 @@ function setup() {
       if (timer.at <= time) { timers.delete(id); timer.callback(); }
     }
   };
-  const dialog = el('precision-confirm-dialog');
-  const reveal = el('precision-confirm-reveal');
-  const flag = el('precision-confirm-flag');
-  const cancel = el('precision-cancel-action');
-  const actions = el('precision-actions-button');
+  const reveal = el('precision-reveal');
+  const flag = el('precision-flag');
   const board = el('board');
   const cell = (index) => run(`cells[${index}]`);
   const pointer = (kind, index, opts = {}) => board.events[kind]({
@@ -121,174 +118,173 @@ function setup() {
   const clickTile = (index, detail = 1) => board.events.click({
     target: cell(index), detail, preventDefault() {}
   });
-  return { run, el, advance, dialog, reveal, flag, cancel, actions, document, pointer, tap, clickTile };
+  const key = (index, key, repeat = false) => board.events.keydown({
+    target: cell(index), key, repeat, preventDefault() {}
+  });
+  return { run, el, advance, reveal, flag, document, pointer, tap, clickTile, key };
 }
 
-test('one tile tap opens both eligible actions and a magnified corner preview', () => {
-  const { run, el, dialog, reveal, flag, cancel, tap, advance } = setup();
+test('Precision actions are inline, with no popup or launcher', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="precision-reveal"/);
+  assert.match(html, /id="precision-flag"/);
+  assert.doesNotMatch(html, /id="precision-confirm-dialog"|id="precision-actions-button"/);
+  const { run, el, reveal, flag, tap } = setup();
   tap(0);
-  assert.equal(dialog.open, true);
   assert.equal(reveal.textContent, 'Reveal tile');
   assert.equal(flag.textContent, 'Flag as mine');
-  assert.match(el('precision-confirm-description').textContent, /Row 1 · Column 1 · Covered/);
-  const preview = el('precision-confirm-grid').children;
+  assert.equal(reveal.disabled, false);
+  assert.equal(flag.disabled, false);
+  assert.match(el('precision-selection-status').textContent, /Row 1 · Column 1 · Covered/);
+  const preview = el('precision-preview-grid').children;
   assert.equal(preview.length, 9);
   assert.equal(preview.filter((cell) => cell.className.includes('preview-blank')).length, 5);
   assert.match(preview[4].className, /preview-selected/);
-  assert.equal(cancel.focused, true);
-  // Even calling the handlers directly cannot bypass the initial delay.
-  run("commitPrecisionConfirmation('reveal'); commitPrecisionConfirmation('flag')");
   assert.equal(run('revealed[0]'), 0);
   assert.equal(run('marks[0]'), 0);
-  assert.equal(reveal.disabled, true);
-  assert.equal(flag.disabled, true);
-  advance(400);
-  assert.equal(reveal.disabled, false);
-  assert.equal(flag.disabled, false);
-  cancel.click();
-  assert.equal(dialog.open, false);
-  assert.equal(run('revealed[0]'), 0);
-  tap(0);
-  advance(400);
   reveal.click();
   assert.equal(run('revealed[0]'), 1);
-  assert.equal(dialog.open, false);
+  assert.equal(flag.disabled, true);
 });
 
-test('each step of the flag, question mark, clear cycle is chosen inside the tap popup', () => {
-  const { run, flag, reveal, tap, advance, dialog } = setup();
-  for (const [before, after, label, count] of [
-    [0, 1, 'Flag as mine', 1],
-    [1, 2, 'Change to question mark', 0],
-    [2, 0, 'Clear question mark', 0]
+test('each inline flag press cycles to the next mark and refreshes the preview', () => {
+  const { run, flag, reveal, tap, el } = setup();
+  tap(0);
+  for (const [before, after, label, count, state] of [
+    [0, 1, 'Flag as mine', 1, 'Flagged'],
+    [1, 2, 'Change to question mark', 0, 'Question mark'],
+    [2, 0, 'Clear question mark', 0, 'Covered']
   ]) {
-    tap(0);
-    assert.equal(dialog.open, true);
     assert.equal(flag.textContent, label);
     assert.equal(run('marks[0]'), before);
-    advance(400);
     assert.equal(reveal.disabled, before === 1);
     flag.click();
     assert.equal(run('marks[0]'), after);
     assert.equal(run('flagCount'), count);
-    assert.equal(dialog.open, false);
-    flag.click();
-    assert.equal(run('marks[0]'), after);
+    assert.match(el('precision-selection-status').textContent, new RegExp(state));
+    const selected = el('precision-preview-grid').children[4].className;
+    assert.equal(selected.split(' ').includes('flag'), after === 1);
+    assert.equal(selected.split(' ').includes('question'), after === 2);
   }
+  assert.equal(flag.textContent, 'Flag as mine');
 });
 
-test('a stale selection, board generation, mode or mark cannot be committed', () => {
-  for (const change of ['selectPrecisionCell(1)', 'generationRequest++', "touchControlMode = 'direct'", 'marks[0] = 2', "status = 'lost'"]) {
-    const { run, tap, flag, advance, dialog } = setup();
-    tap(0);
-    advance(400);
-    run(change);
-    flag.click();
-    assert.equal(dialog.open, false);
-    assert.notEqual(run('marks[0]'), 1);
-    assert.equal(run('marks[1]'), 0);
-  }
+test('actions always apply to the currently selected tile after tap or arrow movement', () => {
+  const { run, tap, flag, reveal, el } = setup();
+  tap(5);
+  run('movePrecisionSelection(1, 0)');
+  assert.match(el('precision-selection-status').textContent, /Row 2 · Column 6/);
+  flag.click();
+  assert.equal(run('marks[14]'), 1);
+  assert.equal(run('marks[5]'), 0);
+  tap(15);
+  reveal.click();
+  assert.equal(run('revealed[15]'), 1);
+  assert.equal(run('revealed[14]'), 0);
 });
 
-test('ineligible actions are disabled and a valid chord is confirmed separately', () => {
-  const { run, reveal, flag, tap, advance, dialog, cancel } = setup();
+test('actions revalidate eligibility at activation, including stale events and generation', () => {
+  const { run, reveal, flag, tap } = setup();
+  tap(0);
   run('marks[0] = 1');
+  reveal.events.click();
+  assert.equal(run('revealed[0]'), 0);
+  for (const status of ['generating', 'lost', 'won']) {
+    run(`status = '${status}'; updatePrecisionControls()`);
+    assert.equal(reveal.disabled, true);
+    assert.equal(flag.disabled, true);
+    reveal.events.click();
+    flag.events.click();
+    assert.equal(run('marks[0]'), 1);
+    assert.equal(run('revealed[0]'), 0);
+  }
+  run("status = 'ready'; touchControlMode = 'direct'");
+  flag.events.click();
+  assert.equal(run('marks[0]'), 1);
+});
+
+test('ineligible actions are disabled and eligible numbers offer Reveal neighbours', () => {
+  const { run, reveal, flag, tap } = setup();
+  run("revealed[0] = 1; status = 'playing'; board = { counts: new Uint8Array(81) }; board.counts[0] = 1;");
   tap(0);
-  assert.equal(dialog.open, true);
-  advance(400);
   assert.equal(reveal.disabled, true);
-  assert.equal(flag.disabled, false);
-  cancel.click();
-  run("marks[0] = 0; revealed[0] = 1; status = 'playing'; board = { counts: new Uint8Array(81) }; board.counts[0] = 1;");
-  tap(0);
-  assert.equal(dialog.open, false);
-  run('marks[9] = 1');
-  tap(0);
-  assert.equal(dialog.open, true);
+  assert.equal(flag.disabled, true);
+  run('marks[9] = 1; updatePrecisionControls()');
+  assert.equal(reveal.disabled, false);
   assert.equal(reveal.textContent, 'Reveal neighbours');
   assert.equal(run('revealed[1]'), 0);
-  advance(400);
-  assert.equal(flag.disabled, true);
   reveal.click();
   assert.equal(run('revealed[1]'), 1);
 });
 
-test('closing via Escape or backgrounding cancels any pending action', () => {
-  const { run, document, flag, tap, advance, dialog } = setup();
-  tap(0);
-  dialog.events.cancel({ preventDefault() {} });
-  advance(400);
-  flag.click();
-  assert.equal(run('marks[0]'), 0);
-  tap(0);
-  document.visibilityState = 'hidden';
-  document.events.visibilitychange();
-  advance(400);
-  flag.click();
-  assert.equal(dialog.open, false);
-  assert.equal(run('marks[0]'), 0);
-});
-
-test('dragging moves the crosshair but never opens the action popup', () => {
-  const { run, pointer, clickTile, dialog, actions, document, el, cancel } = setup();
+test('dragging moves the crosshair without taking any action; controls are disabled during the gesture', () => {
+  const { run, pointer, clickTile, flag, reveal, document, el } = setup();
   document.elementFromPoint = () => run('cells[2]');
   pointer('pointerdown', 0);
+  assert.equal(flag.disabled, true);
+  assert.equal(reveal.disabled, true);
+  flag.events.click();
+  reveal.events.click();
   pointer('pointermove', 2, { clientX: 40 });
   pointer('pointerup', 2, { clientX: 40 });
   assert.equal(run('precisionSelectedIndex'), 2);
-  assert.equal(dialog.open, false);
-  clickTile(2); // a synthetic trailing click must be ignored
-  assert.equal(dialog.open, false);
-  actions.click();
-  assert.equal(dialog.open, true);
-  assert.match(el('precision-confirm-description').textContent, /Row 1 · Column 3/);
-  cancel.click();
+  assert.equal(flag.disabled, false);
+  assert.equal(reveal.disabled, false);
+  clickTile(0); // a synthetic trailing click must be ignored
+  assert.match(el('precision-selection-status').textContent, /Row 1 · Column 3/);
+  assert.equal(run('marks[0]'), 0);
+  assert.equal(run('revealed[0]'), 0);
+  flag.click();
+  assert.equal(run('marks[2]'), 1);
 });
 
-test('a two-finger pinch and a cancelled pointer never open the popup', () => {
-  const { pointer, clickTile, dialog, run } = setup();
+test('two-finger pinch and pointer cancellation preserve the game and restore action controls', () => {
+  const { pointer, clickTile, run, reveal, flag } = setup();
   pointer('pointerdown', 0);
   pointer('pointerdown', 1, { pointerId: 2, clientX: 35 });
   pointer('pointermove', 1, { pointerId: 2, clientX: 65 });
   assert.ok(run('precisionZoom') > 1);
   pointer('pointerup', 1, { pointerId: 2, clientX: 65 });
+  assert.equal(flag.disabled, true);
   pointer('pointerup', 0);
   clickTile(0);
-  assert.equal(dialog.open, false);
+  assert.equal(flag.disabled, false);
+  assert.equal(reveal.disabled, false);
   pointer('pointerdown', 0);
   pointer('pointercancel', 0);
   pointer('lostpointercapture', 0);
   clickTile(0);
-  assert.equal(dialog.open, false);
+  assert.equal(flag.disabled, false);
+  assert.equal(run('marks.every(mark => mark === 0)'), true);
+  assert.equal(run('revealed.every(value => value === 0)'), true);
 });
 
-test('small tap movement stays on the original tile; mouse, assistive click and arrow workflow also open chooser', () => {
-  const { run, pointer, clickTile, dialog, cancel, el, actions } = setup();
+test('small tap movement, mouse, assistive-technology click and keyboard retain precision selection', () => {
+  const { run, pointer, clickTile, el, key } = setup();
   pointer('pointerdown', 0);
   pointer('pointermove', 1, { clientX: 15 });
   pointer('pointerup', 1, { clientX: 15 });
   assert.equal(run('precisionSelectedIndex'), 0);
-  assert.equal(dialog.open, true);
-  cancel.click();
   pointer('pointerdown', 3, { pointerType: 'mouse' });
   pointer('pointerup', 3, { pointerType: 'mouse' });
-  assert.match(el('precision-confirm-description').textContent, /Column 4/);
-  cancel.click();
-  clickTile(4, 0); // accessibility click without a pointer event
-  assert.equal(dialog.open, true);
-  assert.match(el('precision-confirm-description').textContent, /Column 5/);
-  cancel.click();
-  run('movePrecisionSelection(1, 0)');
-  assert.equal(dialog.open, false);
-  actions.click();
-  assert.match(el('precision-confirm-description').textContent, /Row 2 · Column 5/);
-  cancel.click();
+  assert.match(el('precision-selection-status').textContent, /Column 4/);
+  clickTile(4, 0);
+  assert.match(el('precision-selection-status').textContent, /Column 5/);
+  key(4, 'ArrowDown');
+  assert.match(el('precision-selection-status').textContent, /Row 2 · Column 5/);
+  assert.equal(run('marks[13]'), 0);
+  key(13, 'f');
+  assert.equal(run('marks[13]'), 1);
+  key(13, 'f', true);
+  assert.equal(run('marks[13]'), 1);
+  assert.equal(run('revealed.every(value => value === 0)'), true);
 });
 
-test('Direct mode click still reveals immediately without the popup', () => {
-  const { run, clickTile, dialog } = setup();
+test('Direct mode still reveals immediately and ignores Precision-only action controls', () => {
+  const { run, clickTile, flag } = setup();
   run("touchControlMode = 'direct'");
   clickTile(0);
   assert.equal(run('revealed[0]'), 1);
-  assert.equal(dialog.open, false);
+  flag.events.click();
+  assert.equal(run('marks[0]'), 0);
 });
