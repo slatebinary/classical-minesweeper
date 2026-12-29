@@ -288,3 +288,61 @@ test('Direct mode still reveals immediately and ignores Precision-only action co
   flag.events.click();
   assert.equal(run('marks[0]'), 0);
 });
+
+test('Precision window width depends only on board and viewport dimensions', () => {
+  const { run, tap, flag, reveal } = setup();
+  // iPhone SE, XS and a wider desktop board; include window and shell chrome.
+  const cases = [
+    [320, 24, 234, 26, 296],
+    [375, 24, 234, 26, 336],
+    [414, 24, 365, 26, 390],
+    [1024, 24, 720, 26, 746]
+  ];
+  for (const [viewport, shell, board, chrome, expected] of cases) {
+    assert.equal(run(`precisionWindowWidth(${viewport}, ${shell}, ${board}, ${chrome})`), expected);
+  }
+  tap(0);
+  const baseline = run('precisionWindowWidth(375, 24, 234, 26)');
+  flag.click();
+  flag.click();
+  flag.click();
+  tap(80);
+  reveal.click();
+  assert.equal(run('precisionWindowWidth(375, 24, 234, 26)'), baseline);
+});
+
+test('3×3 preview makes all four edges and corners non-tile areas', () => {
+  const { tap, el } = setup();
+  const lookup = [
+    [0, [0, 1, 2, 3, 6]],
+    [8, [0, 1, 2, 5, 8]],
+    [72, [0, 3, 6, 7, 8]],
+    [80, [2, 5, 6, 7, 8]],
+    [4, [0, 1, 2]],
+    [36, [0, 3, 6]],
+    [44, [2, 5, 8]],
+    [76, [6, 7, 8]],
+    [40, []]
+  ];
+  for (const [index, expected] of lookup) {
+    tap(index);
+    const preview = el('precision-preview-grid').children;
+    assert.equal(preview.length, 9);
+    const blanks = preview.flatMap((cell, slot) => cell.classList.contains('preview-blank') ? [slot] : []);
+    assert.deepEqual(blanks, expected);
+    for (const slot of blanks) assert.equal(preview[slot].classList.contains('cell'), false);
+    assert.ok(preview[4].classList.contains('preview-selected'));
+  }
+});
+
+test('all four direction buttons use accessible labels and the shared geometric arrow', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  for (const direction of ['up', 'right', 'down', 'left']) {
+    assert.match(html, new RegExp(`data-precision-move="${direction}" aria-label="Move crosshair ${direction}"></button>`));
+  }
+  assert.match(css, /\.precision-nav button::before\s*\{[^}]*width: 22px;[^}]*height: 22px;[^}]*clip-path: polygon/);
+  for (const [direction, rotation] of [['right', 90], ['down', 180], ['left', 270]]) {
+    assert.ok(css.includes(`[data-precision-move="${direction}"]::before { transform: rotate(${rotation}deg); }`));
+  }
+});

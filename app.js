@@ -1,7 +1,7 @@
 import { generateCandidate, isLogicallySolvable } from './src/logic.js';
 import { compareVersions, isNewerVersion, shouldShowUpdate } from './src/version.js';
 
-const APP_VERSION = '1.2.8';
+const APP_VERSION = '1.2.9';
 const DISMISSED_UPDATE_KEY = 'minesweeper:dismissed-update-version';
 const DEDICATION = 'Dedicated to my daughter Lilly ♥';
 const LONG_PRESS_MS = 480;
@@ -209,6 +209,13 @@ function horizontalBorder(element) {
   return px(style, 'border-left-width') + px(style, 'border-right-width');
 }
 
+// The Precision window is sized from the viewport and board, never from
+// changing labels, preview contents or the timer's current digit count.
+function precisionWindowWidth(layoutWidth, shellChrome, boardWidth, gameChrome) {
+  const availableWindowWidth = Math.max(1, Math.floor(layoutWidth - shellChrome));
+  return Math.min(availableWindowWidth, Math.max(336, Math.ceil(boardWidth + gameChrome)));
+}
+
 // Keep the complete minefield visible on narrow screens. The classic desktop
 // cell size is preserved whenever it fits; otherwise every column is fitted.
 function fitBoardToViewport() {
@@ -231,6 +238,9 @@ function fitBoardToViewport() {
   boardEl.style.setProperty('--cell-size', `${fittedCellSize}px`);
   boardEl.style.setProperty('--cell-bevel', `${bevel}px`);
   boardEl.dataset.cellSize = String(fittedCellSize);
+  const windowWidth = precisionWindowWidth(layoutWidth, shellChrome, fittedCellSize * config.cols,
+    windowChrome + insetChrome + frameChrome);
+  windowEl.style.setProperty('--precision-window-width', `${windowWidth}px`);
   if (touchControlMode === 'precision') requestAnimationFrame(() => applyPrecisionTransform());
 }
 
@@ -240,6 +250,7 @@ function scheduleBoardFit() {
   fitFrame = requestAnimationFrame(() => {
     fitFrame = 0;
     fitBoardToViewport();
+    if (isPrecisionMode()) updatePrecisionSelection();
   });
 }
 
@@ -400,7 +411,7 @@ function renderPrecisionGrid(grid, selectedIndex) {
   if (selectedIndex === null || !cells.length) {
     for (let i = 0; i < 9; i++) {
       const blank = document.createElement('span');
-      blank.className = 'cell preview-cell preview-blank';
+      blank.className = 'preview-blank';
       blank.setAttribute('aria-hidden', 'true');
       grid.appendChild(blank);
     }
@@ -415,7 +426,7 @@ function renderPrecisionGrid(grid, selectedIndex) {
       const col = selectedCol + dc;
       if (row < 0 || row >= config.rows || col < 0 || col >= config.cols) {
         const blank = document.createElement('span');
-        blank.className = 'cell preview-cell preview-blank';
+        blank.className = 'preview-blank';
         blank.setAttribute('aria-hidden', 'true');
         grid.appendChild(blank);
         continue;
@@ -506,6 +517,9 @@ function applyTouchControlMode(nextMode, persist = true) {
   cancelTouchPress(false);
   resetPrecisionGesture();
   precisionPanel.hidden = !isPrecisionMode();
+  desktopShellEl.classList.toggle('precision-layout-active', isPrecisionMode());
+  document.documentElement.classList.toggle('precision-layout-active', isPrecisionMode());
+  if (cells.length) fitBoardToViewport();
   boardFrameEl.classList.toggle('precision-mode', isPrecisionMode());
   touchHint.textContent = isPrecisionMode()
     ? 'Precision: tap or use arrows to aim · Reveal or Flag below · pinch to zoom'

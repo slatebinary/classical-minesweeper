@@ -12,6 +12,8 @@
   --cell-size: 24px;
   --cell-bevel: 3px;
   --ui-font: "MS Sans Serif", Tahoma, Geneva, sans-serif;
+  --preview-outside: #202c38;
+  --preview-outside-stripe: #526476;
 }
 
 * { box-sizing: border-box; }
@@ -49,6 +51,35 @@ button:focus-visible { outline: 1px dotted #000; outline-offset: -4px; }
   border-bottom: 2px solid var(--win-black);
   box-shadow: 1px 1px 0 var(--win-dark), -1px -1px 0 var(--win-mid);
   padding: 2px;
+}
+
+/* Anchor Precision mode and reserve a fixed window width derived from the
+   board/viewport, rather than intrinsic widths of changing status text. */
+html.precision-layout-active { scrollbar-gutter: stable both-edges; }
+.desktop-shell.precision-layout-active {
+  grid-template-columns: minmax(0, 1fr);
+  place-items: start center;
+  align-content: start;
+  overflow-anchor: none;
+}
+.precision-layout-active .window {
+  width: var(--precision-window-width, min(336px, 100%));
+  min-width: 0;
+  max-width: 100%;
+}
+.precision-layout-active .status-panel {
+  grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
+}
+.precision-layout-active #timer {
+  max-width: 100%;
+}
+.precision-layout-active #timer:is([data-digits="7"], [data-digits="8"], [data-digits="9"]) {
+  font-size: clamp(14px, 4.4vw, 20px);
+}
+.precision-layout-active .board-frame {
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
 }
 
 .title-bar {
@@ -374,7 +405,7 @@ button:focus-visible { outline: 1px dotted #000; outline-offset: -4px; }
   background: var(--win-gray);
 }
 .precision-panel[hidden] { display: none !important; }
-.precision-layout { width: 100%; display: grid; grid-template-columns: minmax(104px, 1fr) 152px; gap: 8px; align-items: center; justify-content: center; }
+.precision-layout { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 152px; gap: 8px; align-items: center; justify-content: center; }
 .precision-preview-wrap { display: grid; justify-items: center; gap: 4px; min-width: 0; }
 .precision-preview {
   display: grid;
@@ -383,7 +414,9 @@ button:focus-visible { outline: 1px dotted #000; outline-offset: -4px; }
   width: min(130px, 100%);
   aspect-ratio: 1;
   border: 2px inset var(--win-light);
-  background: var(--win-gray);
+  /* One continuous hatched area clearly shows space beyond the field. */
+  background: repeating-linear-gradient(135deg,
+    var(--preview-outside) 0 6px, var(--preview-outside-stripe) 6px 8px);
 }
 .precision-preview .cell.preview-cell {
   --cell-size: 36px;
@@ -402,15 +435,23 @@ button:focus-visible { outline: 1px dotted #000; outline-offset: -4px; }
   z-index: 2;
 }
 .precision-preview .preview-blank {
-  border: 1px solid var(--win-dark);
-  opacity: .38;
+  border: 0;
+  background: transparent;
+  min-width: 0;
+  min-height: 0;
+  pointer-events: none;
 }
 .precision-selection-status {
-  max-width: 100%;
-  min-height: 1.3em;
+  width: 100%;
+  min-width: 0;
+  /* Reserve three lines, even for short values such as Covered. */
+  block-size: 3.75em;
+  display: grid;
+  place-items: center;
   font-size: 11px;
   text-align: center;
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 .precision-nav-wrap {
   display: grid;
@@ -445,14 +486,41 @@ button:focus-visible { outline: 1px dotted #000; outline-offset: -4px; }
   -webkit-user-select: none;
   user-select: none;
 }
-.precision-nav button { font-size: 22px; line-height: 1; }
+/* The same geometric arrow, rotated for each direction; no mismatched
+   font glyphs or platform-dependent emoji presentation. */
+.precision-nav button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.precision-nav button::before {
+  content: "";
+  display: block;
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  clip-path: polygon(50% 12%, 100% 88%, 0 88%);
+}
+.precision-nav button[data-precision-move="right"]::before { transform: rotate(90deg); }
+.precision-nav button[data-precision-move="down"]::before { transform: rotate(180deg); }
+.precision-nav button[data-precision-move="left"]::before { transform: rotate(270deg); }
 .precision-actions {
   width: 100%;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
 }
-.precision-actions button { min-height: 52px; font-size: 14px; }
+.precision-actions button {
+  /* No resizing when Flag as mine becomes Change to question mark. */
+  block-size: max(54px, 3.85em);
+  min-height: 0;
+  font-size: 14px;
+  line-height: 1.2;
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
 .precision-fit {
   justify-self: center;
   min-height: 32px;
@@ -610,6 +678,8 @@ html[data-theme="dark"] {
   --title-blue: #173d79;
   --desktop-bg: #171b1c;
   --ui-text: #f2f2f2;
+  --preview-outside: #0c1118;
+  --preview-outside-stripe: #78889a;
   --note-text: #f2f2f2;
   --menu-highlight: #2459a6;
 }
@@ -653,7 +723,7 @@ html[data-theme="dark"] .precision-nav button:active:not(:disabled),
 
 
 @media (max-width: 350px) {
-  .precision-layout { grid-template-columns: minmax(96px, 1fr) 140px; gap: 5px; }
+  .precision-layout { grid-template-columns: minmax(0, 1fr) 140px; gap: 5px; }
   .precision-nav { grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 4px; }
 }
 

@@ -1,4 +1,4 @@
-const APP_VERSION = '1.2.8';
+const APP_VERSION = '1.2.9';
 const CACHE_NAME = `classical-minesweeper-v${APP_VERSION}`;
 const APP_SHELL = [
   './',

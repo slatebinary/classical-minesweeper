@@ -117,6 +117,12 @@ This project is an original clean-room implementation. It does **not** contain M
 
 MIT License. See `LICENSE`.
 
+## v1.2.9
+
+- Stabilises Precision mode: the window width is tied to the fitted board and available viewport, with fixed heights for the action buttons and selection status and a top-anchored layout. The board and controls no longer resize as selection coordinates, marks or action labels change.
+- Makes the space outside the field in the 3×3 preview visibly distinct with a continuous high-contrast hatched background and no tile bevels; supports both light and dark themes.
+- Uses one centrally aligned geometric triangle, rotated for all four directional buttons, so their appearance is consistent on iOS and other platforms.
+
 ## v1.2.8
 
 - Moves the Precision tile actions directly into the control panel with two large, permanently visible Reveal and context-sensitive Flag buttons; removes the action popup and Tile actions launcher.
